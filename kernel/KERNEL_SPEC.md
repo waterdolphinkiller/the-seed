@@ -28,4 +28,5 @@ Every Seed world selects its own combat ruleset in `world-pack.yaml` (`melee_ski
 ## 4. Narrative Craft & AI-Human Co-Creation Standard
 - **Structured World Flags**: Quests mutate explicit named state flags (`world_flags`), letting downstream zones react to player choices.
 - **NPC Knowledge Boundaries**: Every AI-driven or scripted NPC defines `daily_routine`, `speech_style`, and strict `knowledge_scope` (what they know vs. what they explicitly do NOT know — preventing omniscient AI immersion breaks).
+- **Reference implementation**: [`kernel/runtime/`](./runtime/) runs this section end to end (engine-owned state, JSON-schema narration, flag gatekeeper) and doubles as a world-pack coverage audit.
 - **Human Curation Guarantee**: AI may assist drafting, translation, or asset optimization, but every merged zone must pass automated schema validation and human curation review.
