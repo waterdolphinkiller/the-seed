@@ -5,7 +5,7 @@
 - **官方網站**: https://waterdolphinkiller.github.io/the-seed/
 - **GitHub 倉庫**: https://github.com/waterdolphinkiller/the-seed
 - **授權**: MIT（程式碼、SDK、伺服器、Schema、腳本與測試）；`templates/`、`kernel/*.md`、`nexus/*.md` 另提供 CC BY-SA 4.0
-- **快照**: `d1a7725` (2026-12-22) · 1 stars · 11 SDK 套件 · 2 個生態世界
+- **快照**: `ae87cf3` (2026-12-23) · 1 stars · 11 SDK 套件 · 2 個生態世界
 
 ## 前沿核心技術
 1. **11 套件跨平台 Python SDK（`theseed`）**: Python 3.11+、零重框架依賴（標準庫 + PyYAML）、`O_NOFOLLOW` / Windows handle 釘選安全 I/O、嚴格拒絕重複鍵的單一 JSON 解碼器與 `INVARIANTS.md` 測試鎖定。
@@ -16,12 +16,13 @@
 6. **自動化 IP 防火牆與三系統 CI**: 掃描 9 個核心目錄防止商標污染，並於 Linux / macOS / Windows（Python 3.11 與 3.x）執行完整測試矩陣。
 
 ## 開放討論中的 RFC
+- [PR #14: feat: 共用世界、玩家 API、網頁客戶端與 GM 後台（0.2.0）](https://github.com/waterdolphinkiller/the-seed/pull/14)
 - [PR #13: fix(session): 強化敘事一致性、事實延續與選項差異](https://github.com/waterdolphinkiller/the-seed/pull/13)
 - [PR #6: RFC-0001｜角色骨架與動畫格式（Humanoid / VRMA）](https://github.com/waterdolphinkiller/the-seed/pull/6)
 
 ## 最新提交紀錄
+- `ae87cf3` (2026-12-23) chore(pages): auto-sync live telemetry, RFCs, llms.txt & sitemap [skip ci]
 - `d1a7725` (2026-12-22) chore(pages): auto-sync live telemetry, RFCs, llms.txt & sitemap [skip ci]
 - `5a2daa9` (2026-12-22) chore(pages): auto-sync live telemetry, RFCs, llms.txt & sitemap [skip ci]
 - `2fef9cd` (2026-12-22) RFC-0004｜玩家 API（seed-server /play） (#10)
 - `cdbe518` (2026-12-21) chore(pages): auto-sync live telemetry, RFCs, llms.txt & sitemap [skip ci]
-- `ce8ee1e` (2026-12-22) RFC-0003｜多人共用世界 (#9)
