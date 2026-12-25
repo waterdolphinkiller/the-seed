@@ -2,16 +2,16 @@
   "schema": "the-seed/pages-telemetry/v1",
   "base_url": "https://waterdolphinkiller.github.io/the-seed/",
   "repository": "https://github.com/waterdolphinkiller/the-seed",
-  "content_hash": "f63f6981a89ff61c",
-  "last_modified": "2026-12-23T09:55:36Z",
-  "last_modified_date": "2026-12-23",
+  "content_hash": "7c06e25cc49ab519",
+  "last_modified": "2026-12-24T10:17:32Z",
+  "last_modified_date": "2026-12-24",
   "data_source": "github-api",
   "repo": {
-    "head_sha": "ae87cf3",
+    "head_sha": "f5f8396",
     "stars": 1,
     "forks": 4,
     "open_issues": 3,
-    "pushed_at": "2026-12-23T09:55:38Z"
+    "pushed_at": "2026-12-24T10:17:33Z"
   },
   "metrics": {
     "sdk_packages": 11,
@@ -32,7 +32,7 @@
       "title": "feat: 共用世界、玩家 API、網頁客戶端與 GM 後台（0.2.0）",
       "author": "HentaiP",
       "draft": false,
-      "updated_at": "2026-12-24T08:55:07Z",
+      "updated_at": "2026-12-25T10:13:58Z",
       "url": "https://github.com/waterdolphinkiller/the-seed/pull/14"
     },
     {
@@ -53,6 +53,13 @@
     }
   ],
   "commits": [
+    {
+      "sha": "f5f8396",
+      "date": "2026-12-24T10:17:32Z",
+      "author": "github-actions[bot]",
+      "subject": "chore(pages): auto-sync live telemetry, RFCs, llms.txt & sitemap [skip ci]",
+      "url": "https://github.com/waterdolphinkiller/the-seed/commit/f5f8396"
+    },
     {
       "sha": "ae87cf3",
       "date": "2026-12-23T09:55:36Z",
@@ -101,13 +108,6 @@
       "author": "github-actions[bot]",
       "subject": "chore(pages): auto-sync live telemetry, RFCs, llms.txt & sitemap [skip ci]",
       "url": "https://github.com/waterdolphinkiller/the-seed/commit/afe40dd"
-    },
-    {
-      "sha": "15dc3e8",
-      "date": "2026-12-21T19:40:35+08:00",
-      "author": "HentaiP",
-      "subject": "RFC-0002｜跨區存檔與共用旗標 (#8)",
-      "url": "https://github.com/waterdolphinkiller/the-seed/commit/15dc3e8"
     }
   ],
   "ecosystem": [
@@ -118,8 +118,8 @@
       "genre": "100-Floor Action RPG Tower",
       "demo": "https://waterdolphinkiller.github.io/sao-100-floors/",
       "stars": 238,
-      "forks": 78,
-      "pushed_at": "2026-12-24T10:15:45Z"
+      "forks": 79,
+      "pushed_at": "2026-12-25T10:21:45Z"
     },
     {
       "id": "world-pack-002",
@@ -129,7 +129,7 @@
       "demo": "https://kttcat.github.io/ProjectGO/townplace/",
       "stars": 1,
       "forks": 0,
-      "pushed_at": "2026-12-24T06:49:12Z"
+      "pushed_at": "2026-12-25T07:11:17Z"
     }
   ],
   "architects": [
