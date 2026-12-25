@@ -111,6 +111,42 @@ def service_failure_said_as_such(expected: tuple[bytes, bytes, int]) -> tuple[by
     return "\n".join(lines).encode("utf-8"), err, code
 
 
+MAIN_RULE_2 = "2. 五感優先：每段敘事都要寫到溫度、腳下觸感與聲音、空氣裡的氣味。"
+MAIN_RULE_4_START = "4. NPC 只說自己知道的事（knows）"
+MAIN_CHOICES = "- choices：2–3 個玩家此刻能做的事"
+MAIN_PLANNER = "原則：回應玩家的具體行動；讓場面往前走（新資訊、新人物、新阻礙或代價），不要原地重複；"
+
+
+def narration_rules_rewritten(expected: tuple[bytes, bytes, int]) -> tuple[bytes, bytes, int]:
+    """What main printed, with the writer's and the planner's rules as this tree has them: rule 2 (five senses) as
+    rewritten, rules 5 to 9 after rule 4, the line on choices, and the planner's principle line. The new lines are read
+    from this tree's prompts, so only main's lines are spelled out here."""
+    from theseed.session.prompts import PLANNER_PROMPT, SYSTEM_RULES
+    rules = SYSTEM_RULES.split("\n")
+    rule_2 = next(line for line in rules if line.startswith("2. "))
+    added = [line for line in rules if line[:3] in ("5. ", "6. ", "7. ", "8. ", "9. ")]
+    choices = next(line for line in rules if line.startswith("- choices："))
+    planner = next(line for line in PLANNER_PROMPT.split("\n") if line.startswith("原則："))
+    out, err, code = expected
+    lines, changed = [], 0
+    for line in out.decode("utf-8").split("\n"):
+        if line == MAIN_RULE_2:
+            lines.append(rule_2)
+        elif line.startswith(MAIN_RULE_4_START):
+            lines += [line, *added]
+        elif line == MAIN_CHOICES:
+            lines.append(choices)
+        elif line == MAIN_PLANNER:
+            lines.append(planner)
+        else:
+            lines.append(line)
+            continue
+        changed += 1
+    if not changed:
+        raise Different("narration-rules-rewritten changes nothing of what main printed: the exception is stale")
+    return "\n".join(lines).encode("utf-8"), err, code
+
+
 def refused_at_start(case: cases.Case, expected, actual) -> None:
     """This tree refuses the command before it starts: exit 2, nothing on standard output, and on standard error the
     case's line (`case.says`), alone, or after the usage when it is a usage error (`seed_runtime.py: error: ...`), as
@@ -148,7 +184,8 @@ def usage_lists_new_options(case: cases.Case, expected, actual) -> None:
         raise Different("the usage is what main printed: the exception is stale")
 
 
-TRANSFORMS = {"author-text-as-json": author_text_as_json, "service-failure-said-as-such": service_failure_said_as_such}
+TRANSFORMS = {"author-text-as-json": author_text_as_json, "service-failure-said-as-such": service_failure_said_as_such,
+              "narration-rules-rewritten": narration_rules_rewritten}
 CHECKS = {"negative-start-minute": refused_at_start, "negative-minutes-per-turn": refused_at_start,
           "finite-temperature": refused_at_start, "extra-body-checked-at-start": refused_at_start,
           "base-url-checked-at-start": refused_at_start, "no-text-model": refused_at_start,

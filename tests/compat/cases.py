@@ -131,15 +131,16 @@ PLAY_NO_PLAN_REPLIES = (
 RUNTIME = "kernel/runtime/seed_runtime.py"
 ZONE = "{pack}/zones/zone-001"
 AS_JSON = ("author-text-as-json",)
+DRY_RUN = (*AS_JSON, "narration-rules-rewritten")   # a dry run prints the writer's and the planner's rules
 USAGE_ERROR = "seed_runtime.py: error: "
 NOT_NEGATIVE = "must be a whole number that is not negative"
 CASES = (
-    Case("dry_run", (RUNTIME, "--zone", ZONE, "--pack-root", "{pack}", "--dry-run"), AS_JSON),
-    Case("dry_run_no_plan", (RUNTIME, "--zone", ZONE, "--pack-root", "{pack}", "--dry-run", "--no-plan"), AS_JSON),
+    Case("dry_run", (RUNTIME, "--zone", ZONE, "--pack-root", "{pack}", "--dry-run"), DRY_RUN),
+    Case("dry_run_no_plan", (RUNTIME, "--zone", ZONE, "--pack-root", "{pack}", "--dry-run", "--no-plan"), DRY_RUN),
     Case("dry_run_options", (RUNTIME, "--zone", ZONE, "--pack-root", "{pack}", "--dry-run", "--start-minute", "47",
-                             "--minutes-per-turn", "7", "--seed", "3"), AS_JSON),
+                             "--minutes-per-turn", "7", "--seed", "3"), DRY_RUN),
     Case("dry_run_late_no_plan", (RUNTIME, "--zone", ZONE, "--pack-root", "{pack}", "--dry-run", "--start-minute", "1000",
-                                  "--seed", "11", "--no-plan"), AS_JSON),
+                                  "--seed", "11", "--no-plan"), DRY_RUN),
     Case("audit", (RUNTIME, "--audit", "{pack}")),
     Case("audit_strict", (RUNTIME, "--audit", "{pack}", "--strict")),
     Case("audit_no_zone", (RUNTIME, "--audit", "{empty}")),
