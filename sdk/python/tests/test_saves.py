@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import shutil
@@ -13,6 +14,7 @@ import sqlite3
 import stat
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -236,6 +238,47 @@ class LockTests(TempSave):
             holder.stdin.close()
             holder.stdout.close()
 
+    @unittest.skipUnless(backend_name() == "posix", "a lock file that is open stays on this platform")
+    def test_a_lock_whose_file_went_while_it_was_waited_for_is_not_given(self):
+        """Its holder takes the file away with its directory: the one that waited would hold what keeps nobody out."""
+        out, refused = [], threading.Event()
+        real = SAVES._try_lock
+
+        def trying(fd):                              # the one that waits has the file open, and was told no
+            given = real(fd)
+            if not given:
+                refused.set()
+            return given
+
+        def waiting():
+            with SaveRoot.open(self.base / "one") as other:
+                try:
+                    with other.lock("memory/npc/.lock"):
+                        out.append("held")
+                except FileNotFoundError as failure:
+                    out.append(failure.errno)
+        with SaveRoot.open(self.base / "one", create=True) as save, mock.patch.object(SAVES, "_try_lock", trying):
+            with save.lock("memory/npc/.lock"):
+                thread = threading.Thread(target=waiting)
+                thread.start()
+                self.assertTrue(refused.wait(10))
+                with self.assertRaises(OSError):
+                    save.rmdir("memory/npc")                                   # not empty
+                save.remove("memory/npc/.lock")
+                save.rmdir("memory/npc")
+            thread.join(10)
+            self.assertEqual(out, [errno.ENOENT])
+            self.assertIsNone(save.kind("memory/npc"))
+            for name in ("memory/npc", "world.json", "link"):                # not there, a file, a link to a directory
+                with self.subTest(name):
+                    if name == "world.json":
+                        save.write_atomic(name, b"{}")
+                    elif name == "link":
+                        (self.base / "one" / "link").symlink_to("memory")
+                    with self.assertRaises(OSError):
+                        save.rmdir(name)
+            self.assertEqual(save.kind("memory"), "dir")
+
     @unittest.skipUnless(SYMLINKS, NO_SYMLINKS)
     def test_a_lock_is_never_taken_through_a_link(self):
         outside = self.base / "outside"
@@ -370,6 +413,26 @@ WINDOWS = os.name == "nt"
 def fallback():
     """The patches that make SaveRoot.open choose the fallback backend."""
     return (mock.patch.object(_posix, "HAVE_DIR_FD", False), mock.patch.object(_windows, "available", lambda: False))
+
+
+class SameDirectoryTests(TempSave):
+    def test_the_directories_that_were_opened_are_compared_and_not_what_their_paths_name_now(self):
+        for name, patches in (("this system", ()), ("fallback", fallback())):
+            with self.subTest(name), contextlib.ExitStack() as patched:
+                for patch in patches:
+                    patched.enter_context(patch)
+                outer = self.base / name
+                outer.mkdir()
+                first = self.opened(outer / "save", create=True)
+                self.assertTrue(first.same_directory(self.opened(outer / "save")))
+                (outer / "save").rename(outer / "moved")
+                second = self.opened(outer / "save", create=True)              # another directory where it was
+                self.assertFalse(first.same_directory(second))
+                self.assertFalse(second.same_directory(first))
+                self.assertTrue(first.same_directory(self.opened(outer / "moved")))
+                second.close()
+                (outer / "save").rmdir()
+                self.assertTrue(first.same_directory(self.opened(outer / "moved")))         # nothing is at its path any more
 
 
 class PublishTests(TempSave):
@@ -646,6 +709,25 @@ class PrivateReadTests(TempSave):
                         subprocess.run(["icacls", path, "/remove:g", grant.split(":")[0]], capture_output=True,
                                        check=True)
         self.assertEqual(save.read_private("secrets/token", limit=10), b"secret")
+
+    @unittest.skipUnless(WINDOWS, "a Windows access list")
+    def test_the_rights_of_the_owner_are_this_users(self):
+        """What `os.mkdir(path, 0o700)` and `tempfile.mkdtemp` give since Python 3.12.4 (OWNER RIGHTS, S-1-3-4), put back from a
+        backup with it, is private all the same; and somebody else beside it is not let in by that."""
+        import subprocess
+        save = self.made(self.base / "save")
+        path = str(self.base / "save")
+        for entry in ("*S-1-3-4:(OI)(CI)F", "*S-1-1-0:R"):
+            subprocess.run(["icacls", path, "/grant", entry], capture_output=True, check=True)
+            if entry.startswith("*S-1-3-4"):
+                self.assertEqual(save.read_private("secrets/token", limit=10), b"secret")
+        with self.assertRaisesRegex(PermissionError, "S-1-1-0"):
+            save.read_private("secrets/token", limit=10)
+        made = self.base / "made"
+        os.mkdir(made, 0o700)
+        with SaveRoot.open(made) as root:
+            root.write_atomic("token", b"secret")
+            self.assertEqual(root.read_private("token", limit=10), b"secret")
 
     def test_what_is_not_a_private_regular_file_is_not_read(self):
         save = self.made(self.base / "save")
