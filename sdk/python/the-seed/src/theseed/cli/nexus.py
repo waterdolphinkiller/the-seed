@@ -107,7 +107,7 @@ def command_line(parts, *, windows: bool | None = None) -> str:
     or, on Windows (`windows` None: `os.name == "nt"`), with the double quotes the command prompt and the Windows
     argument rules take, around every argument with a space, a quote or a character the command prompt reads itself
     (`&|<>^()`), which a POSIX shell's single quotes are not. The command prompt still expands `%NAME%` inside double
-    quotes: a path holding `%` is checked before it is pasted."""
+    quotes, so `paste_command` keeps paths holding `%` out of the command."""
     if windows is None:
         windows = os.name == "nt"
     return " ".join(_windows_argument(part) for part in parts) if windows else shlex.join(parts)
@@ -121,9 +121,9 @@ def _as_typed(part: str, windows: bool) -> bool:
     """Whether `part` goes through a printed command as typed: every character of it printable (a tab or another
     control character is printed escaped, `safe_line`: pasted, that would be another path), and, on Windows, no
     double quote (the command prompt takes it for the end of the quoted argument, whatever backslash is before it,
-    and reads what follows it unquoted: `&` would start a second command)."""
+    and reads what follows it unquoted: `&` would start a second command) or percent sign (variable expansion)."""
     from theseed.core.text import safe_line
-    return safe_line(part) == part and not (windows and '"' in part)
+    return safe_line(part) == part and not (windows and ('"' in part or "%" in part))
 
 
 def paste_command(parts, *, windows: bool | None = None) -> str:
@@ -147,6 +147,10 @@ def paste_command(parts, *, windows: bool | None = None) -> str:
     command = f"`{command_line(shown, windows=windows)}`"
     if not held:
         return command
+    if windows and any("%" in path for path in held):
+        return (f"{command} ({'; '.join(held)}: type that path in yourself using the JSON string above. "
+                "cmd.exe expands %NAME% even in quotes. In PowerShell, single-quote the entire path argument "
+                "and double any single quotes inside it.)")
     why = "a double quote or a control character" if windows else "a control character (a tab, say)"
     return (f"{command} ({'; '.join(held)}: type that path in yourself; it holds {why}, which a pasted command "
             "would not keep as it is. It is shown as a JSON string: \\t is a tab, \\\\ one backslash)")

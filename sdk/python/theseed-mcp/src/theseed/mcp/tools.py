@@ -410,13 +410,13 @@ def zone_text(label: str, summary: dict, total: int | None = None) -> str:
             values = summary[key]
             lines.append(f"- {caption} {len(values)}" + (f"：{', '.join(values)}" if values else ""))
         lines += [f"- 警告：{warning}" for warning in summary.get("warnings", [])]
-        return "\n".join(lines)
+        return "\n".join(map(safe_line, lines))
     errors = summary["errors"]
     listed = len(errors) - (1 if errors and errors[-1].startswith(OMISSION_PREFIX) else 0)
     count = max(total or 0, len(errors))
     # the heading counts the errors there are, not the ones that fit: it says how many are shown when they differ
     heading = f"✗ {label}：{count} 個錯誤" + (f"（僅列出前 {listed} 個）" if count > listed else "")
-    return "\n".join([heading] + [f"- {error}" for error in errors])
+    return "\n".join(map(safe_line, [heading] + [f"- {error}" for error in errors]))
 
 
 def template_description(name: str, text: str) -> str:
@@ -939,7 +939,7 @@ class SeedTools:
                             "bytes": utf8_len(text)})
         lines = [f"templates/（{len(entries)} 個檔案）"]
         lines += [f"- {e['name']}（{e['bytes']} bytes）：{e['description']}" for e in entries]
-        return {"ok": True, "templates": entries}, "\n".join(lines)
+        return {"ok": True, "templates": entries}, "\n".join(map(safe_line, lines))
 
     def tool_get_template(self, args: dict) -> tuple[dict, str]:
         name = args.get("name")
