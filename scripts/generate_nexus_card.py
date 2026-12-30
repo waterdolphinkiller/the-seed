@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import html
 import json
+import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -56,6 +58,21 @@ TIER_STYLES = {
         "seal": "BLD-01",
     },
 }
+
+
+def card_path(directory: Path, entry: dict) -> Path:
+    """產卡和驗證共用檔名規則，拒絕連到其他位置的目錄或卡片。"""
+    handle = entry.get("handle") if isinstance(entry, dict) else None
+    if (not isinstance(handle, str) or len(handle) > 39
+            or not re.fullmatch(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*", handle)
+            or re.fullmatch(r"CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]", handle, re.I)):
+        raise ValueError(f"Invalid architect handle: {handle!a}")
+    path = directory / f"{handle}.svg"
+    if directory.resolve() != directory or path.is_symlink():
+        raise ValueError(f"Redirected card path: {path}")
+    if path.exists() and (not path.is_file() or path.stat().st_nlink != 1):
+        raise ValueError(f"Expected a regular, unshared card file: {path}")
+    return path
 
 
 def render_card(entry: dict) -> str:
@@ -163,16 +180,22 @@ def main() -> int:
 
     data = json.loads(BUILDERS_FILE.read_text(encoding="utf-8"))
     architects = data.get("architects", [])
-    CARDS_DIR.mkdir(parents=True, exist_ok=True)
-
-    generated = 0
+    # 先驗完整批次，以免後面的壞資料讓前面的卡片只更新一半。
+    pending = {}
     for entry in architects:
-        handle = entry["handle"]
-        out_path = CARDS_DIR / f"{handle}.svg"
-        out_path.write_text(render_card(entry), encoding="utf-8")
-        generated += 1
+        path = card_path(CARDS_DIR, entry)
+        svg = render_card(entry)
+        try:
+            ET.fromstring(svg)
+        except (ET.ParseError, UnicodeError) as exc:
+            raise ValueError(f"Invalid SVG for {path.name}: {exc}") from exc
+        pending[path] = svg
 
-    print(f"[OK] Generated {generated} Seed Nexus Passport SVG card(s) in {CARDS_DIR}")
+    CARDS_DIR.mkdir(parents=True, exist_ok=True)
+    for path, svg in pending.items():
+        path.write_text(svg, encoding="utf-8", newline="\n")
+
+    print(f"[OK] Generated {len(pending)} Seed Nexus Passport SVG card(s) in {CARDS_DIR}")
     return 0
 
 

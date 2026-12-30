@@ -207,7 +207,7 @@ function replaceSlot(html, name, inner) {
   if (!re.test(html)) {
     throw new Error(`Missing BOT marker slot: ${name}`);
   }
-  return html.replace(re, `$1\n${inner}\n$2`);
+  return html.replace(re, (_, start, end) => `${start}\n${inner}\n${end}`);
 }
 
 function renderRfcList(prs, lang) {

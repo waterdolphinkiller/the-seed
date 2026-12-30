@@ -25,6 +25,7 @@ jobs:
         run: python -m pip install "pyyaml==6.0.4" "markdown-it-py==4.4.0" "mdurl==0.1.2"
       - name: Generate Architect Passport Cards & Validate Seed Core
         run: |
+          python scripts/test_pages.py
           python scripts/generate_nexus_card.py
           python scripts/validate_world.py
           python scripts/nexus_convert.py --test

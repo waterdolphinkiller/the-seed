@@ -14,7 +14,13 @@ from __future__ import annotations
 import json
 import re
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
+
+if __package__:
+    from .generate_nexus_card import card_path
+else:
+    from generate_nexus_card import card_path
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -131,12 +137,16 @@ def main() -> int:
         try:
             builders = json.loads(builders_json.read_text(encoding="utf-8"))
             for entry in builders.get("architects", []):
-                handle = entry.get("handle", "")
-                card_path = ROOT / "docs/cards" / f"{handle}.svg"
-                if not card_path.exists():
-                    errors.append(
-                        f"Missing generated SVG card for architect '{handle}': docs/cards/{handle}.svg"
-                    )
+                try:
+                    path = card_path(ROOT / "docs/cards", entry)
+                    if not path.is_file():
+                        errors.append(f"Missing generated SVG card: docs/cards/{path.name}")
+                    elif ET.parse(path).getroot().tag != "{http://www.w3.org/2000/svg}svg":
+                        errors.append(f"Expected an SVG document: {path.name}")
+                except ET.ParseError as exc:
+                    errors.append(f"Invalid SVG in {path.name}: {exc}")
+                except (ValueError, OSError) as exc:
+                    errors.append(str(exc))
         except json.JSONDecodeError as exc:
             errors.append(f"Invalid JSON in docs/builders.json: {exc}")
 
