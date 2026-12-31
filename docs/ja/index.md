@@ -5,7 +5,7 @@
 - **サイト**: https://waterdolphinkiller.github.io/the-seed/ja/
 - **リポジトリ**: https://github.com/waterdolphinkiller/the-seed
 - **ライセンス**: MIT（コード・SDK・サーバー・スキーマ・テスト）。`templates/`・`kernel/*.md`・`nexus/*.md` は CC BY-SA 4.0 でも利用可能
-- **スナップショット**: `c3560cc` (2026-12-30) · 1 stars · SDK 11 パッケージ · 認定ワールド 2 件
+- **スナップショット**: `79d87bf` (2026-12-30) · 1 stars · SDK 11 パッケージ · 認定ワールド 2 件
 
 ## 主要テクノロジー
 1. **11パッケージ Python SDK（`theseed`）**: Python 3.11+、標準ライブラリ＋PyYAML＋markdown-it-py のみ、`O_NOFOLLOW` / Windows ハンドル固定の安全な I/O、重複キー拒否 JSON デコーダ、`INVARIANTS.md` で全不変量をテスト保証。
@@ -16,12 +16,12 @@
 5. **Seed Nexus Protocol v1.0**: 熟練度（0–1000）マッピング、通貨・固有装備の隔離保管、SHA-256 `integrity_hash` による往復整合性。
 
 ## 公開中の RFC
-- [PR #13: fix(session): 強化敘事一致性、事實延續與選項差異](https://github.com/waterdolphinkiller/the-seed/pull/13)
+- [PR #27: fix: 修正 Pages 產卡與部署權限、MCP 摘要及 Windows 路徑提示](https://github.com/waterdolphinkiller/the-seed/pull/27)
 - [PR #6: RFC-0001｜角色骨架與動畫格式（Humanoid / VRMA）](https://github.com/waterdolphinkiller/the-seed/pull/6)
 
 ## 最新コミット
+- `79d87bf` (2026-12-30) chore(pages): auto-sync live telemetry, RFCs, llms.txt & sitemap [skip ci]
 - `c3560cc` (2026-12-30) chore(pages): auto-sync live telemetry, RFCs, llms.txt & sitemap [skip ci]
 - `2e6816f` (2026-12-30) Merge pull request #14 from HentaiP/feat/shared-world-pr
 - `5c04c57` (2026-12-30) Serialize taking and withdrawing an operator command from the inbox
 - `18e5dc4` (2026-12-30) Give slow runners longer to reach the points the thread tests wait for
-- `d270aa8` (2026-12-30) Keep a successful write distinct from an error reading its outcome

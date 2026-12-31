@@ -2,16 +2,16 @@
   "schema": "the-seed/pages-telemetry/v1",
   "base_url": "https://waterdolphinkiller.github.io/the-seed/",
   "repository": "https://github.com/waterdolphinkiller/the-seed",
-  "content_hash": "b686e28ccf3dfda7",
-  "last_modified": "2026-12-30T00:42:47Z",
+  "content_hash": "1e0fca3d2650b519",
+  "last_modified": "2026-12-30T10:42:09Z",
   "last_modified_date": "2026-12-30",
   "data_source": "github-api",
   "repo": {
-    "head_sha": "c3560cc",
+    "head_sha": "79d87bf",
     "stars": 1,
     "forks": 4,
-    "open_issues": 14,
-    "pushed_at": "2026-12-30T00:42:48Z"
+    "open_issues": 24,
+    "pushed_at": "2026-12-30T20:28:48Z"
   },
   "metrics": {
     "sdk_packages": 11,
@@ -28,23 +28,30 @@
   },
   "open_prs": [
     {
-      "number": 13,
-      "title": "fix(session): 強化敘事一致性、事實延續與選項差異",
-      "author": "Cardinal-git",
-      "draft": false,
-      "updated_at": "2026-12-21T10:56:23Z",
-      "url": "https://github.com/waterdolphinkiller/the-seed/pull/13"
+      "number": 27,
+      "title": "fix: 修正 Pages 產卡與部署權限、MCP 摘要及 Windows 路徑提示",
+      "author": "waterdolphinkiller",
+      "draft": true,
+      "updated_at": "2026-12-30T20:41:32Z",
+      "url": "https://github.com/waterdolphinkiller/the-seed/pull/27"
     },
     {
       "number": 6,
       "title": "RFC-0001｜角色骨架與動畫格式（Humanoid / VRMA）",
       "author": "CyberNovaPixelPulse",
       "draft": true,
-      "updated_at": "2026-12-20T07:45:04Z",
+      "updated_at": "2026-12-30T20:56:34Z",
       "url": "https://github.com/waterdolphinkiller/the-seed/pull/6"
     }
   ],
   "commits": [
+    {
+      "sha": "79d87bf",
+      "date": "2026-12-30T10:42:09Z",
+      "author": "github-actions[bot]",
+      "subject": "chore(pages): auto-sync live telemetry, RFCs, llms.txt & sitemap [skip ci]",
+      "url": "https://github.com/waterdolphinkiller/the-seed/commit/79d87bf"
+    },
     {
       "sha": "c3560cc",
       "date": "2026-12-30T00:42:47Z",
@@ -93,13 +100,6 @@
       "author": "HentaiP",
       "subject": "Combine repeated Accept fields before choosing the response type",
       "url": "https://github.com/waterdolphinkiller/the-seed/commit/68e3b3a"
-    },
-    {
-      "sha": "8a9f4cc",
-      "date": "2026-12-30T01:06:46+08:00",
-      "author": "HentaiP",
-      "subject": "Honor a hiding heading after a plain map item as well as a bold one",
-      "url": "https://github.com/waterdolphinkiller/the-seed/commit/8a9f4cc"
     }
   ],
   "ecosystem": [
@@ -111,7 +111,7 @@
       "demo": "https://waterdolphinkiller.github.io/sao-100-floors/",
       "stars": 249,
       "forks": 83,
-      "pushed_at": "2026-12-30T09:24:32Z"
+      "pushed_at": "2026-12-31T08:42:22Z"
     },
     {
       "id": "world-pack-002",
@@ -119,9 +119,9 @@
       "name": "Townplace (World-Pack #002)",
       "genre": "Urban Fantasy Archipelago · Social Crafting",
       "demo": "https://kttcat.github.io/ProjectGO/townplace/",
-      "stars": 1,
+      "stars": 2,
       "forks": 0,
-      "pushed_at": "2026-12-30T02:29:46Z"
+      "pushed_at": "2026-12-31T01:44:26Z"
     }
   ],
   "architects": [
