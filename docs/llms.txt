@@ -4,7 +4,7 @@
 
 Base URL: https://waterdolphinkiller.github.io/the-seed/
 
-Live snapshot: HEAD 79d87bf (2026-12-30) · 1 GitHub star · 11 Python SDK packages · 55 SDK test suites · 10 golden scenarios · 26 compatibility cases · 11 templates (10 core + persona.md companion) · 4 Web3D runtime modules · 2 registered external World-Packs.
+Live snapshot: HEAD 247d52e (2026-12-31) · 1 GitHub star · 11 Python SDK packages · 55 SDK test suites · 10 golden scenarios · 26 compatibility cases · 11 templates (10 core + persona.md companion) · 4 Web3D runtime modules · 2 registered external World-Packs.
 
 ## Landing Pages (Trilingual)
 
@@ -36,11 +36,12 @@ Live snapshot: HEAD 79d87bf (2026-12-30) · 1 GitHub star · 11 Python SDK packa
 
 ## Ecosystem Worlds
 
-- [Floating 100-Floor Steel Tower (World-Pack #001)](https://waterdolphinkiller.github.io/sao-100-floors/): 100-Floor Action RPG Tower — source https://github.com/waterdolphinkiller/sao-100-floors (249 stars)
-- [Townplace (World-Pack #002)](https://kttcat.github.io/ProjectGO/townplace/): Urban Fantasy Archipelago · Social Crafting — source https://github.com/kttcat/ProjectGO (2 stars)
+- [Floating 100-Floor Steel Tower (World-Pack #001)](https://waterdolphinkiller.github.io/sao-100-floors/): 100-Floor Action RPG Tower — source https://github.com/waterdolphinkiller/sao-100-floors (250 stars)
+- [Townplace (World-Pack #002)](https://kttcat.github.io/ProjectGO/townplace/): Urban Fantasy Archipelago · Social Crafting — source https://github.com/kttcat/ProjectGO (3 stars)
 
 ## Open RFC Proposals
 
+- [PR #39: feat: 串接世界時鐘、戰鬥、交易與多人場景，改善回合恢復與維運](https://github.com/waterdolphinkiller/the-seed/pull/39): Open RFC by @HentaiP (updated 2026-12-31)
 - [PR #27: fix: 修正 Pages 產卡與部署權限、MCP 摘要及 Windows 路徑提示](https://github.com/waterdolphinkiller/the-seed/pull/27): Draft RFC by @waterdolphinkiller (updated 2026-12-30)
 - [PR #6: RFC-0001｜角色骨架與動畫格式（Humanoid / VRMA）](https://github.com/waterdolphinkiller/the-seed/pull/6): Draft RFC by @CyberNovaPixelPulse (updated 2026-12-30)
 

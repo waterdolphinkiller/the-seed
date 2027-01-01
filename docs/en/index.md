@@ -5,7 +5,7 @@
 - **Website**: https://waterdolphinkiller.github.io/the-seed/en/
 - **Repository**: https://github.com/waterdolphinkiller/the-seed
 - **License**: MIT (code, SDK, server, schemas, scripts, tests); CC BY-SA 4.0 additionally available for `templates/`, `kernel/*.md`, `nexus/*.md`
-- **Snapshot**: `79d87bf` (2026-12-30) · 1 stars · 11 SDK packages · 2 ecosystem worlds
+- **Snapshot**: `247d52e` (2026-12-31) · 1 stars · 11 SDK packages · 2 ecosystem worlds
 
 ## Core Technologies
 1. **11-Package Python SDK (`theseed`)**: Python 3.11+, stdlib + PyYAML + markdown-it-py only, descriptor-pinned anti-symlink I/O (`O_NOFOLLOW` / Windows handle pinning), strict anti-duplicate-key JSON decoder, enforced invariants (`sdk/python/INVARIANTS.md`).
@@ -17,12 +17,13 @@
 6. **IP Firewall & Multi-OS CI**: Automated trademark scan across 9 core directories + Linux/macOS/Windows CI matrix.
 
 ## Open RFCs
+- [PR #39: feat: 串接世界時鐘、戰鬥、交易與多人場景，改善回合恢復與維運](https://github.com/waterdolphinkiller/the-seed/pull/39)
 - [PR #27: fix: 修正 Pages 產卡與部署權限、MCP 摘要及 Windows 路徑提示](https://github.com/waterdolphinkiller/the-seed/pull/27)
 - [PR #6: RFC-0001｜角色骨架與動畫格式（Humanoid / VRMA）](https://github.com/waterdolphinkiller/the-seed/pull/6)
 
 ## Recent Commits
+- `247d52e` (2026-12-31) chore(pages): auto-sync live telemetry, RFCs, llms.txt & sitemap [skip ci]
 - `79d87bf` (2026-12-30) chore(pages): auto-sync live telemetry, RFCs, llms.txt & sitemap [skip ci]
 - `c3560cc` (2026-12-30) chore(pages): auto-sync live telemetry, RFCs, llms.txt & sitemap [skip ci]
 - `2e6816f` (2026-12-30) Merge pull request #14 from HentaiP/feat/shared-world-pr
 - `5c04c57` (2026-12-30) Serialize taking and withdrawing an operator command from the inbox
-- `18e5dc4` (2026-12-30) Give slow runners longer to reach the points the thread tests wait for
