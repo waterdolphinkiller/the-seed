@@ -397,6 +397,19 @@ class ServerTestCase(unittest.TestCase):
 
 
 class TestHelpers(unittest.TestCase):
+    def test_zone_text_only_escapes_the_display(self):
+        summary = {"ok": True, "zone_id": "港\n口", "npcs": ["甲\x1b[31m"],
+                   "quests": ["file\u202ename"], "flags": ["a\rb"], "warnings": ["x\ny"]}
+        original = json.dumps(summary)
+        text = TOOLS.zone_text("path\nname", summary)
+        self.assertEqual(text.splitlines(), [
+            r"✓ path\nname：通過驗證（zone_id 港\n口）", r"- NPC 1：甲\x1b[31m",
+            r"- 任務 1：file\u202ename", r"- 旗標 1：a\rb", r"- 警告：x\ny",
+        ])
+        self.assertEqual(json.dumps(summary), original)
+        failure = TOOLS.zone_text("bad\rname", {"ok": False, "errors": ["bad\nfile"]})
+        self.assertEqual(failure.splitlines(), [r"✗ bad\rname：1 個錯誤", r"- bad\nfile"])
+
     def test_clip_text_keeps_short_text(self):
         text, truncated = M.clip_text("hello")
         self.assertEqual(text, "hello")
@@ -1507,6 +1520,15 @@ class TestTemplateListing(unittest.TestCase):
         self.assertEqual(self.server.templates, ["broken.bin", "empty.md", "quest.md"])
         text = call(self.server, "get_template", name=".DS_Store")["content"][0]["text"]
         self.assertIn("unknown template", text)
+
+    def test_template_listing_keeps_the_original_name_in_structured_content(self):
+        name = "quest\u202e.md"
+        tools = mock.Mock(templates=[name])
+        tools.template.return_value = "# title\x1b[31m"
+        summary, text = TOOLS.SeedTools.tool_list_templates(tools, {})
+        self.assertEqual(summary["templates"][0]["name"], name)
+        self.assertIn(r"quest\u202e.md", text)
+        self.assertIn(r"title\x1b[31m", text)
 
     def test_a_file_that_cannot_be_read_is_listed_as_such_and_hides_nothing(self):
         result = call(self.server, "list_templates")

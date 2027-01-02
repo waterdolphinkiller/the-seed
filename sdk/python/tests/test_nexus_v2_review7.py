@@ -27,6 +27,7 @@ import json
 import os
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -316,10 +317,32 @@ class WindowsQuoteInThePathTests(unittest.TestCase):
                                                        "--deployment", "mw-main", "--packet", "p-1"])
                 self.assertIn("DIR: ", text)
 
+    def test_percent_paths_are_held_out_only_on_windows(self):
+        for option, placeholder in (("--ledger", "DIR"), ("--key", "FILE")):
+            for path in (r"C:\Seed Data\%SAVE%\a", r"C:\100%\a"):
+                with self.subTest(option=option, path=path):
+                    parts = ["seed", "nexus", f"{option}={path}"]
+                    text = cli_nexus.paste_command(parts, windows=True)
+                    self.assertEqual(windows_split(text.split("`")[1]), ["seed", "nexus", f"{option}={placeholder}"])
+                    self.assertIn(f"{placeholder}: {json.dumps(path)}", text)
+                    self.assertIn("type that path in yourself", text)
+                    self.assertIn("PowerShell", text)
+                    self.assertEqual(shlex.split(cli_nexus.paste_command(parts, windows=False).strip("`")), parts)
+
     def test_a_path_the_command_prompt_reads_is_still_quoted(self):        # review 6, unchanged
         text = cli_nexus.paste_command(["seed", "nexus", "release", "sylph_07", r"--ledger=C:\Seed&Data\ledger"],
                                        windows=True)
         self.assertEqual(text, r'`seed nexus release sylph_07 "--ledger=C:\Seed&Data\ledger"`')
+
+    @unittest.skipUnless(os.name == "nt", "requires cmd.exe")
+    def test_cmd_does_not_expand_the_ledger_path_in_the_suggested_command(self):
+        parts = cli_nexus._release_parts("sylph_07", r"C:\Seed Data\%SAVE%", "mw-main", "p-1")
+        command = cli_nexus.paste_command(parts).split("`")[1]
+        # 只讓 cmd 回顯參數，避免實際執行 release。
+        output = subprocess.check_output(["cmd.exe", "/d", "/c", "echo", command],
+                                         env={**os.environ, "SAVE": "expanded"}, text=True)
+        self.assertIn("--ledger=DIR", output)
+        self.assertNotIn("expanded", output)
 
 
 # ============================================================================================== the documents
