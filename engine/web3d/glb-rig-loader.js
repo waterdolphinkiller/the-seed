@@ -29,11 +29,16 @@ export function getSmartGltfLoader() {
   return _sharedLoader;
 }
 
+function isModelPath(name) {
+  return typeof name === 'string' && !/[\u0000-\u001f\u007f\\:%?#]/.test(name)
+    && name.split('/').every(part => part && part !== '.' && part !== '..');
+}
+
 export async function getEnabledModelSet() {
   if (!_manifestPromise) {
     _manifestPromise = fetch(`./models/manifest.json?v=${ASSET_VER}`, { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : { enabled: [] }))
-      .then(d => new Set(Array.isArray(d.enabled) ? d.enabled : []))
+      .then(d => new Set(Array.isArray(d.enabled) ? d.enabled.filter(isModelPath) : []))
       .catch(() => new Set());
   }
   return _manifestPromise;
@@ -55,8 +60,11 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
-function enhanceNativePbrMaterial(mat, role) {
-  const cfg = ROLE_TUNE[role] || ROLE_TUNE.player;
+function finiteFloat(value) {
+  return Number.isFinite(value) && Number.isFinite(Math.fround(value));
+}
+
+function enhanceNativePbrMaterial(mat, cfg) {
   const maps = [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.emissiveMap, mat.aoMap];
   for (const tex of maps) {
     if (tex) {
@@ -86,6 +94,33 @@ function enhanceNativePbrMaterial(mat, role) {
   return mat;
 }
 
+// Clones share their texture maps. Dispose each discarded resource only once,
+// including a partly assembled rig when a later mesh cannot be converted.
+function mapsOf(material) {
+  return Object.values(material).filter(value => value?.isTexture);
+}
+
+function disposeObject(root, { resources = new Set(), keep } = {}) {
+  const shared = new Set();
+  keep?.traverse(node => {
+    for (const material of [node.material].flat()) {
+      if (material) for (const map of mapsOf(material)) shared.add(map);
+    }
+  });
+  root.traverse(node => {
+    if (node.geometry) resources.add(node.geometry);
+    if (node.skeleton) resources.add(node.skeleton);
+    for (const material of [node.material].flat()) {
+      if (!material) continue;
+      resources.add(material);
+      for (const map of mapsOf(material)) {
+        if (!shared.has(map)) resources.add(map);
+      }
+    }
+  });
+  for (const resource of resources) resource.dispose?.();
+}
+
 /**
  * Converts an unrigged A-pose humanoid model into a clean 9-bone GPU SkinnedMesh
  * in canonical meter coordinates (feet at y = 0, centered x/z = 0, height = H).
@@ -103,8 +138,7 @@ function enhanceNativePbrMaterial(mat, role) {
  *   + rightHand (non-weighted socket child of rightForeArm)
  *   + backSocket (child of spine for snug back-slung scabbard!)
  */
-function buildAutoSkinnedHumanoid(model, box, size, center, H, role) {
-  const cfg = ROLE_TUNE[role] || ROLE_TUNE.player;
+function buildAutoSkinnedHumanoid(model, box, size, center, H, cfg, allocated) {
   const s = size.y > 0.001 ? H / size.y : 1.0;
 
   // Canonical transform matrix mapping raw mesh vertices into exact meters (min.y = 0, center x/z = 0)
@@ -153,7 +187,7 @@ function buildAutoSkinnedHumanoid(model, box, size, center, H, role) {
   rootGroup.updateMatrixWorld(true);
 
   const skeleton = new THREE.Skeleton(bones);
-
+  allocated.add(skeleton);
   const tmpPos = new THREE.Vector3();
   const tmpNorm = new THREE.Vector3();
   const normalMat = new THREE.Matrix3();
@@ -165,8 +199,10 @@ function buildAutoSkinnedHumanoid(model, box, size, center, H, role) {
 
   for (const srcMesh of sourceMeshes) {
     const srcGeo = srcMesh.geometry;
-    const posAttr = srcGeo.attributes.position;
-    if (!posAttr) continue;
+    const posAttr = srcGeo?.attributes?.position;
+    if (!posAttr || posAttr.itemSize !== 3 || !Number.isInteger(posAttr.count) || posAttr.count <= 0) return null;
+    const mats = Array.isArray(srcMesh.material) ? srcMesh.material : [srcMesh.material];
+    if (!mats.length || !mats.every(m => typeof m?.clone === 'function')) return null;
 
     // Bake mesh world matrix + canonical height scaling into crisp Float32 buffers
     // (Eliminates KHR_mesh_quantization skinning issues while keeping 100% of UVs & indices intact!)
@@ -186,12 +222,14 @@ function buildAutoSkinnedHumanoid(model, box, size, center, H, role) {
       const x = tmpPos.x;
       const y = tmpPos.y;
       const z = tmpPos.z;
+      if (!finiteFloat(x) || !finiteFloat(y) || !finiteFloat(z)) return null;
       newPos[i * 3] = x;
       newPos[i * 3 + 1] = y;
       newPos[i * 3 + 2] = z;
 
       if (srcNorm && newNorm) {
         tmpNorm.fromBufferAttribute(srcNorm, i).applyMatrix3(normalMat).normalize();
+        if (!finiteFloat(tmpNorm.x) || !finiteFloat(tmpNorm.y) || !finiteFloat(tmpNorm.z)) return null;
         newNorm[i * 3] = tmpNorm.x;
         newNorm[i * 3 + 1] = tmpNorm.y;
         newNorm[i * 3 + 2] = tmpNorm.z;
@@ -243,7 +281,8 @@ function buildAutoSkinnedHumanoid(model, box, size, center, H, role) {
         b2 = 8; w2 = wR;
       }
 
-      const sum = w0 + w1 + w2 + w3 || 1.0;
+      const sum = w0 + w1 + w2 + w3;
+      if (!Number.isFinite(sum) || sum <= 0) return null;
       skinIndices[i * 4]     = b0;
       skinIndices[i * 4 + 1] = b1;
       skinIndices[i * 4 + 2] = b2;
@@ -255,9 +294,13 @@ function buildAutoSkinnedHumanoid(model, box, size, center, H, role) {
     }
 
     const skinnedGeo = new THREE.BufferGeometry();
+    allocated.add(skinnedGeo);
     skinnedGeo.setAttribute('position', new THREE.BufferAttribute(newPos, 3));
     if (newNorm) skinnedGeo.setAttribute('normal', new THREE.BufferAttribute(newNorm, 3));
-    if (srcGeo.attributes.uv) skinnedGeo.setAttribute('uv', srcGeo.attributes.uv.clone());
+    for (const name of ['uv', 'uv1', 'uv2', 'uv3']) {
+      const attr = srcGeo.attributes[name];
+      if (attr) skinnedGeo.setAttribute(name, attr.clone());
+    }
     if (srcGeo.attributes.tangent) skinnedGeo.setAttribute('tangent', srcGeo.attributes.tangent.clone());
     if (srcGeo.index) skinnedGeo.setIndex(srcGeo.index.clone());
     skinnedGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
@@ -265,10 +308,13 @@ function buildAutoSkinnedHumanoid(model, box, size, center, H, role) {
     if (!newNorm) skinnedGeo.computeVertexNormals();
     skinnedGeo.computeBoundingSphere();
 
-    const mat = Array.isArray(srcMesh.material)
-      ? srcMesh.material.map(m => enhanceNativePbrMaterial(m.clone(), role))
-      : enhanceNativePbrMaterial(srcMesh.material.clone(), role);
-    if (!primaryMaterial) primaryMaterial = Array.isArray(mat) ? mat[0] : mat;
+    const clones = mats.map(m => {
+      const clone = m.clone();
+      allocated.add(clone);
+      return enhanceNativePbrMaterial(clone, cfg);
+    });
+    const mat = Array.isArray(srcMesh.material) ? clones : clones[0];
+    if (!primaryMaterial) primaryMaterial = clones[0];
 
     const skMesh = new THREE.SkinnedMesh(skinnedGeo, mat);
     skMesh.castShadow = true;
@@ -277,6 +323,8 @@ function buildAutoSkinnedHumanoid(model, box, size, center, H, role) {
     skMesh.bind(skeleton);
     rootGroup.add(skMesh);
   }
+
+  if (!primaryMaterial) return null;
 
   // Natural rest-pose & animation controller usable by BOTH Town World and Boss Arena!
   const baseHipsY = 0.50 * H;
@@ -376,17 +424,28 @@ function buildAutoSkinnedHumanoid(model, box, size, center, H, role) {
  * scales precisely to targetHeight, and grounds min.y = 0.
  */
 export async function loadSmartGlb(filename, { targetHeight = 1.72, role = 'player', centerOrigin = false, enableAutoRig = true } = {}) {
+  if (!isModelPath(filename) || !finiteFloat(targetHeight) || Math.fround(targetHeight) <= 0) return null;
   const enabled = await getEnabledModelSet();
   if (!enabled.has(filename)) return null;
 
   const loader = getSmartGltfLoader();
-  const cfg = ROLE_TUNE[role] || ROLE_TUNE.player;
+  const cfg = typeof role === 'string' && Object.hasOwn(ROLE_TUNE, role) ? ROLE_TUNE[role] : ROLE_TUNE.player;
 
   return new Promise((resolve) => {
-    loader.load(
-      `./models/${filename}?v=${ASSET_VER}`,
-      (gltf) => {
-        const model = gltf.scene;
+    function onLoad(gltf) {
+      const model = gltf.scene;
+      // A clone or bind can throw before the mesh belongs to the rig.
+      const allocated = new Set();
+      try {
+        const result = prepare();
+        if (result) return resolve(result);
+      } catch {
+        // Treat malformed model data like any other failed conversion.
+      }
+      resolve(null);
+      disposeObject(model, { resources: allocated });
+
+      function prepare() {
         model.updateMatrixWorld(true);
 
         const box = new THREE.Box3().setFromObject(model);
@@ -394,6 +453,7 @@ export async function loadSmartGlb(filename, { targetHeight = 1.72, role = 'play
         const center = new THREE.Vector3();
         box.getSize(size);
         box.getCenter(center);
+        if (![size.x, size.y, size.z, center.x, center.y, center.z, box.min.y].every(finiteFloat)) return null;
 
         let hasNativeSkin = false;
         let nativeRightHandBone = null;
@@ -406,8 +466,11 @@ export async function loadSmartGlb(filename, { targetHeight = 1.72, role = 'play
 
         // If this is an unrigged A-pose humanoid character, convert into a real 9-bone GPU SkinnedMesh!
         if (!hasNativeSkin && cfg.autoRig && enableAutoRig) {
-          const rigged = buildAutoSkinnedHumanoid(model, box, size, center, targetHeight, role);
-          resolve({
+          if (size.y <= 0.001) return null;
+          const rigged = buildAutoSkinnedHumanoid(model, box, size, center, targetHeight, cfg, allocated);
+          if (!rigged) return null;
+          disposeObject(model, { keep: rigged.group });
+          return {
             group: rigged.group,
             model: rigged.group,
             material: rigged.material,
@@ -419,8 +482,7 @@ export async function loadSmartGlb(filename, { targetHeight = 1.72, role = 'play
             backSocket: rigged.backSocket,
             updatePose: rigged.updatePose,
             aspect: size.x / Math.max(0.001, size.y)
-          });
-          return;
+          };
         }
 
         // Otherwise (weapons or already externally rigged .glb): preserve native hierarchy & enhance PBR
@@ -432,7 +494,7 @@ export async function loadSmartGlb(filename, { targetHeight = 1.72, role = 'play
             const mats = Array.isArray(n.material) ? n.material : [n.material];
             for (const m of mats) {
               if (!m) continue;
-              enhanceNativePbrMaterial(m, role);
+              enhanceNativePbrMaterial(m, cfg);
               if (!primaryMaterial) primaryMaterial = m;
             }
           }
@@ -448,7 +510,7 @@ export async function loadSmartGlb(filename, { targetHeight = 1.72, role = 'play
         }
         wrapper.add(model);
 
-        resolve({
+        return {
           group: wrapper,
           model,
           material: primaryMaterial,
@@ -459,10 +521,9 @@ export async function loadSmartGlb(filename, { targetHeight = 1.72, role = 'play
           backSocket: null,
           updatePose: null,
           aspect: size.x / Math.max(0.001, size.y)
-        });
-      },
-      undefined,
-      () => resolve(null)
-    );
+        };
+      }
+    }
+    loader.load(`./models/${filename}?v=${ASSET_VER}`, onLoad, undefined, () => resolve(null));
   });
 }

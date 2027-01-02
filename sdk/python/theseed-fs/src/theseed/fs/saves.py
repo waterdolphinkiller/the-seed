@@ -88,6 +88,23 @@ def _refused(kind: str | None, name: str) -> OSError:
 _kind_of = stat_kind          # what lstat says of an entry; on Windows any reparse point is a link
 
 
+def _open_or_create(dfd: int, name: str, flags: int) -> int:
+    # Avoid concurrent non-exclusive O_CREAT on macOS. Between EEXIST and
+    # opening the existing file it can disappear; retry only that race.
+    retries = 2
+    while True:
+        try:
+            return os.open(name, flags | os.O_CREAT | os.O_EXCL, FILE_MODE, dir_fd=dfd)
+        except FileExistsError:
+            pass
+        try:
+            return os.open(name, flags & ~os.O_CREAT, dir_fd=dfd)
+        except FileNotFoundError:
+            if not retries:
+                raise
+            retries -= 1
+
+
 def _single(fd: int, name: str) -> None:
     """Refuse an open file that is not a regular file, or that has other names (hard links): it is about to be changed
     in place, and the change must not reach a file behind another name."""
@@ -191,9 +208,23 @@ class SaveRoot(PackRoot):
         self._held_locks: dict = {}                   # lock file -> the lock held on it (`hold_lock`)
         self._lockers: dict[str, int] = {}            # and the process that took it
         self._leases: dict[str, Lease] = {}           # lock file -> who may write what it guards (`take_lease`)
-        self._giving = threading.Lock()
+        self._init_mutexes()
+
+    def _init_mutexes(self) -> None:
+        self._handover = threading.Lock()
         self._taking = weakref.WeakValueDictionary()  # only takers and waiters keep the per-file mutex alive
         self._keeping = threading.RLock()             # held while it is said which are held, and while the root is closed
+        self._pid = os.getpid()
+
+    def _local_mutexes(self) -> None:
+        # After fork the parent threads cannot release these copies. File locks still belong to the parent.
+        if self._pid != os.getpid():
+            self._init_mutexes()
+
+    @property
+    def _giving(self):
+        self._local_mutexes()
+        return self._handover
 
     @classmethod
     def open(cls, path, *, create: bool = False) -> "SaveRoot":
@@ -446,7 +477,7 @@ class SaveRoot(PackRoot):
             dfd = self._dir(parts[:-1], True)
             try:
                 try:
-                    fd = os.open(name, _APPEND, FILE_MODE, dir_fd=dfd)
+                    fd = _open_or_create(dfd, name, _APPEND)
                 except OSError as exc:
                     if exc.errno in (errno.ELOOP, errno.EMLINK, errno.ENXIO, errno.EISDIR):
                         raise _refused(self._entry(dfd, name), name) from None
@@ -490,7 +521,7 @@ class SaveRoot(PackRoot):
             dfd = self._dir(parts[:-1], True)
             try:
                 try:
-                    fd = os.open(name, _LOCK, FILE_MODE, dir_fd=dfd)
+                    fd = _open_or_create(dfd, name, _LOCK)
                 except OSError as exc:
                     if exc.errno in (errno.ELOOP, errno.EMLINK, errno.ENXIO, errno.EISDIR):
                         raise _refused(self._entry(dfd, name), name) from None
@@ -526,6 +557,7 @@ class SaveRoot(PackRoot):
         write."""
         self._live()
         self._not_inherited(rel)
+        self._local_mutexes()
         deadline = time.monotonic() + timeout
         with self._keeping:
             taking = self._taking.setdefault(rel, threading.Lock())       # (its own: whoever waits for another file's holds up nobody)

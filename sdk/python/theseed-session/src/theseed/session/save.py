@@ -39,6 +39,9 @@ the manifest it held into every such zone's lock, so that zone keeps the manifes
 shared flags, each written `<owner zone>/<flag>`: the owner zone's snapshot and this list are written together, in one
 atomic replace. `current_zone` is the zone last played, for `seed play --save DIR` without a zone.
 
+A v2 index with a top-level bag cannot be opened by pre-bag 0.2.0 builds. Back up the entire save, including
+memory, before upgrading; restore that backup to downgrade. The schema name alone does not imply compatibility.
+
 The SDK reads both v1 and v2: a v1 save (`world.json`) is wrapped in memory as a one-zone v2 (its zone id is the
 snapshot's `zone_id`, "" for a zone that states none, its `shared_flags` empty, its `consolidated_day` absent when the
 v1 save had none), and is written back as v2 on the first write, the v1 file kept as `world.v1.json`. Every v2 save has a
@@ -91,9 +94,15 @@ from theseed.fs import Lease, LeaseEnded, LeaseHeld
 from theseed.fs.saves import LOCK_TIMEOUT, TEMP_PREFIX, SaveRoot
 from theseed.memory import MemoryRuleError, ReturnNotKept, SqliteStore, TierPolicy
 from theseed.memory.events import MAX_NUMBER
-from theseed.world.pack import pack_of_zone
+from theseed.world.bag import caught_up, check_bag, opening, pending_trades, remember_night
+from theseed.world.combat import check_fight
+from theseed.world.living import living_that_fits
+from theseed.world.pack import PackZonesError, pack_of_zone, zones_of_pack
+from theseed.world.state import LIVING
 
 
+#: what a player is told when a turn was played and could not be saved, in a world that keeps count of what they have
+NOT_KEPT = "（這一回合沒有存下來，不算：一切都回到上次存檔的時候。請再試一次。）"
 SAVE_SCHEMA = "the-seed/save/v2"
 SAVE_SCHEMA_V1 = "the-seed/save/v1"
 ZONE_SCHEMA = "the-seed/zone-save/v1"
@@ -128,6 +137,9 @@ PATH_RE = re.compile(r"\A[^/\x00]+(/[^/\x00]+)*\Z")
 ZONE_KEY_RE = re.compile(r"\A[^\x00]*\Z")
 SHARED_REF_RE = re.compile(r"\A[^/\x00]+/[A-Za-z][A-Za-z0-9_\-]{0,63}\Z")
 V2_KEYS = {"schema", "pack", "current_zone", "elapsed_minutes", "shared_flags", "zones"}
+#: ... and one that is there only in a world that keeps count of what the player has (`theseed.world.bag`): the bag goes where they go, so
+#: it is of the save and in no zone's file
+BAG_KEY = "bag"
 V1_KEYS = {"schema", "pack", "world", "turn"}
 INDEX_ZONE_KEYS = {"file", "sha256", "turn"}
 ZONE_FILE_KEYS = {"schema", "zone_id", "pack", "world", "turn"}
@@ -241,10 +253,12 @@ def _clocks(save: dict) -> dict:
     """The clocks of a (v2, or wrapped v1) save as `Session.rewind_memory` takes them (RFC-0002 §2.8): `now_minute`,
     its `elapsed_minutes`, and `zone_minutes`, the minute of each zone's snapshot (a zone without an id, or whose
     snapshot names no minute, left out)."""
-    minutes = {zid: entry["world"].get("minute") for zid, entry in save["zones"].items() if zid}
-    return {"now_minute": save["elapsed_minutes"],
-            "zone_minutes": {zid: minute for zid, minute in minutes.items()
-                             if isinstance(minute, int) and not isinstance(minute, bool) and 0 <= minute <= MAX_NUMBER}}
+    return {"now_minute": save["elapsed_minutes"], "zone_minutes": _zone_minutes(save["zones"])}
+
+
+def _zone_minutes(zones: dict) -> dict:
+    return {zid: minute for zid, entry in zones.items() if zid and isinstance(minute := entry["world"].get("minute"), int)
+            and not isinstance(minute, bool) and 0 <= minute <= MAX_NUMBER}
 
 
 def shared_now(declared: dict, data: dict) -> list[str]:
@@ -326,6 +340,8 @@ def _zone_dir_of_lock(lock: dict, manifest_lock: dict | None = None) -> str | No
         return None
     head = manifest.rpartition("/")[0]
     prefix = head + "/" if head else ""
+    if prefix + "environment.yaml" in paths:
+        return "."
     dirs = [p[len(prefix):].rpartition("/")[0] for p in paths if p != manifest and p.startswith(prefix)]
     dirs = [d for d in dirs if d]
     if not dirs:
@@ -512,20 +528,25 @@ def _check_top(save: dict, where: str, zone_keys) -> None:
     if not isinstance(shared, list) or not all(isinstance(f, str) and SHARED_REF_RE.match(f) for f in shared) \
             or len(set(shared)) != len(shared):
         raise SaveError(f"{where}: shared_flags must be a list of distinct <zone_id>/<flag> names")
+    if BAG_KEY in save:
+        try:
+            check_bag(save[BAG_KEY])
+        except ValueError as failure:
+            raise SaveError(f"{where}: {failure}") from None
 
 
 def _validate_v2(save: dict, where: str = WORLD_FILE, unread=()) -> None:
     """The v2 save checked whole, as one object (the single-file layout, or what `read` makes of the index and its zone
     files, all but those of the zones `unread`): SaveError naming the rule, never quoting a value of the file."""
-    if not isinstance(save, dict) or set(save) != V2_KEYS:
+    if not isinstance(save, dict) or set(save) - {BAG_KEY} != V2_KEYS:
         raise SaveError(f"{where} is not a save of this format (the-seed/save/v2: schema, pack, current_zone, "
                         "shared_flags, zones)")
     zones = save["zones"]
     if not isinstance(zones, dict):
         raise SaveError(f"{where}: zones must be a non-empty mapping of zone id to its save")
     _check_top(save, where, [*zones, *unread])
-    for entry in zones.values():
-        _validate_zone_entry(entry, where)
+    for zid, entry in zones.items():
+        _validate_zone_entry(entry, f"{where}: zone {zid!r}")
     if committed_turns(save) > MAX_SAVE_TURN:
         raise SaveError(f"{where}: the turns of all the zones must add up to at most {MAX_SAVE_TURN}")
     flags = _zone_flags(zones)
@@ -537,7 +558,7 @@ def _validate_v2(save: dict, where: str = WORLD_FILE, unread=()) -> None:
 
 def _validate_index(index) -> None:
     """index.json checked whole (the zone files are checked as they are read)."""
-    if not isinstance(index, dict) or set(index) != V2_KEYS:
+    if not isinstance(index, dict) or set(index) - {BAG_KEY} != V2_KEYS:
         raise SaveError(f"{INDEX_FILE} is not a save of this format (the-seed/save/v2: schema, pack, current_zone, "
                         "shared_flags, zones)")
     zones = index["zones"]
@@ -600,6 +621,63 @@ def _encode(value) -> bytes:
     raise SaveError(f"the save cannot be written as UTF-8 JSON ({why}): it was not written (the last one stays)")
 
 
+def _without_bag(snapshot: dict) -> tuple[dict, dict | None]:
+    """(a world snapshot without what the player has, that or None)."""
+    living = dict(snapshot.get(LIVING, {}))
+    bag = living.pop(BAG_KEY, None)
+    return (snapshot if bag is None else {**{key: value for key, value in snapshot.items() if key != LIVING}, **({LIVING: living} if living else {})}), bag
+
+
+def _bag_now(world, bag: dict | None, zones: dict, *, unread: bool = False, manifest: dict | None = None) -> dict | None:
+    """The bag of a save (None: it is from before anybody kept count) as the pack is now (`theseed.world.bag.caught_up`), by the flags of the
+    zones it holds; None in a world that keeps no count. Load the whole pack for an unsettled trade here or flags elsewhere:
+    another zone may have given what several trades still ask for."""
+    if world.zone.items is None:
+        return bag
+    if unread or any(not isinstance(entry["world"].get("flags"), list) for entry in zones.values()):
+        return opening(world.zone) if bag is None else bag
+    flags = _zone_flags(zones)
+    mine = zone_id_of(world)
+    known = {mine: world.zone, **{zid: other.zone for zid, other in world.pack_worlds.items()}}
+    if any(flags.values()) and len(known) == 1:
+        elsewhere = any(held for zid, held in flags.items() if zid != mine)
+        if bag is None or elsewhere or pending_trades(known, flags, set(bag["once"])):
+            try:
+                checked, _ = zones_of_pack(world.zone.root, [], solo=world.zone)
+                if "" in checked and "" in zones:
+                    saved = _zone_dir_of_lock(zones[""].get("pack", {}), manifest)
+                    if saved != checked[""].path.relative_to(checked[""].root).as_posix():
+                        return opening(world.zone) if bag is None else bag
+                if mine:
+                    known.update((zid, zone) for zid, zone in checked.items() if zid != mine)
+                elif "" in checked:
+                    known = checked
+                else:
+                    return opening(world.zone) if bag is None else bag
+            except (PackZonesError, SystemExit, OSError):
+                return opening(world.zone) if bag is None else bag
+    if bag and "daily" in bag:
+        bag = remember_night(bag, known, _zone_minutes(zones))
+
+    def fights():
+        # Only the zone being resumed has had its snapshot checked.
+        for zid, entry in zones.items():
+            living = entry["world"].get(LIVING)
+            if isinstance(living, dict) and "fight" in living:
+                with contextlib.suppress(ValueError):
+                    check_fight(living["fight"])
+                    yield zid, living["fight"]
+
+    def events():
+        for zid, entry in zones.items():
+            snapshot = entry["world"]
+            # A save entry always has a turn; a flags-only view supplies no snapshot to check.
+            if "turn" in entry or "minute" in snapshot or LIVING in snapshot:
+                yield zid, (snapshot.get("minute"), snapshot.get(LIVING, {}))
+
+    return caught_up(bag, known, flags, flags, fights=fights(), events=events())
+
+
 def _hand_over_zones(world, data: dict, zid: str) -> None:
     """Give `world` what the save holds of its other zones (each zone's snapshot flags, `World.zone_flags`): a pair of
     the pack that names another zone's world flag (`World.join_pack`) is checked against it, so a commit here never
@@ -628,6 +706,9 @@ class SaveLease:
         self.turn: int | None = None
         self.clocks: dict = {}
         self.played = self.back = 0
+        #: the session as it was then (`Session.kept`), in a world that keeps count of what a player has: what a write that fails goes
+        #: back to
+        self.kept: dict | None = None
         #: why it is over though its lease may not be yet: the save on disk has to be read again
         self.stopped: str | None = None
         self._busy = threading.RLock()
@@ -666,6 +747,7 @@ class SaveLease:
         """The save on disk is this, and the session goes on from it."""
         self.mark, self.turn, self.clocks = mark, turn, clocks
         self.played, self.back = session.turn, session.memory_turn_base + session.turn
+        self.kept = session.kept() if session.world.zone.items is not None else None
 
 
 class _Found(NamedTuple):
@@ -986,6 +1068,7 @@ class SaveGame:
                 session.memory_turn_base = lease.turn - lease.played if lease.mark is not None else 0              # zones first)
             held.confirmed(lease.mark, lease.turn, lease.clocks, session)
             held.played, held.back = lease.played, lease.turn if session.keeps else lease.back
+            held.kept = lease.kept                    # (what was played since the last write is not written yet)
             notes = self._settle_memory(session, held, lease.turn, lease.clocks)
             if session.keeps:
                 notes += session.rewind_memory(lease.turn, **lease.clocks)
@@ -1104,8 +1187,20 @@ class SaveGame:
         return index, raw
 
     def _read_index(self, alone: str | None = None) -> _Found:
-        limit = self._limit()
         index, raw = self._index()
+        try:
+            return self._indexed_snapshot(index, raw, alone)
+        except SaveError:
+            if self.lock_save:
+                raise
+            # An autosave can retire a zone file between a preview's index and zone reads.
+            newer, current = self._index()
+            if current == raw:
+                raise
+        return self._indexed_snapshot(newer, current, alone)
+
+    def _indexed_snapshot(self, index: dict, raw: bytes, alone: str | None) -> _Found:
+        limit = self._limit()
         zones, files, unread = {}, {}, {}
         needed = set(index["zones"]) if alone is None else {alone, *(ref.partition("/")[0] for ref in index["shared_flags"])}
         for zid, ref in index["zones"].items():
@@ -1117,7 +1212,8 @@ class SaveGame:
                     raise
                 unread[zid] = ref
         save = {"schema": SAVE_SCHEMA, "pack": index["pack"], "current_zone": index["current_zone"],
-                "elapsed_minutes": index["elapsed_minutes"], "shared_flags": index["shared_flags"], "zones": zones}
+                "elapsed_minutes": index["elapsed_minutes"], "shared_flags": index["shared_flags"], "zones": zones,
+                **({BAG_KEY: index[BAG_KEY]} if BAG_KEY in index else {})}
         _validate_v2(save, INDEX_FILE, unread=unread)
         return _Found({**save, UNREAD: unread} if unread else save, _digest(raw), None, files)
 
@@ -1162,7 +1258,9 @@ class SaveGame:
         the v1 bytes to world.v1.json first. The world save is the commit point of memory: when it is not written,
         whatever the session's memory holds of a turn later than the save on disk (`saved_turn`) is discarded
         (`Session.rewind_memory`, at that save's clocks), and the failure is raised as it was, the notes of that added to
-        it (`add_note`).
+        it (`add_note`). In a world that keeps count of what a player has (`items.yaml`) the session goes back to that save too
+        (`Session.go_back`, the note NOT_KEPT): what was bought in a turn that is in no save is nobody's. In any other it goes on
+        as it is, and the next write holds what this one did not.
         An index replacement that raises is a SaveCommitUnknown: whether the save on disk is the old one or the new
         one is unknown; memory is brought back to the last confirmed commit, and neither is this session written nor does
         it play (`Session.standing`: "over") until `resume` read the save from disk (RFC-0002 §2.6).
@@ -1199,6 +1297,9 @@ class SaveGame:
             except ReturnNotKept as owed:             # a turn played now could make the next start remember what never was
                 over = f"{owed}: the save is resumed from disk before play goes on"
                 failure.add_note(f"（記憶：{owed}）")
+            if over is None and held.kept is not None:       # what was dealt since is in no save: nobody may go on with it
+                session.go_back(held.kept)
+                failure.add_note(NOT_KEPT)
             raise
         finally:
             held.stopped = over
@@ -1211,7 +1312,7 @@ class SaveGame:
         of an earlier layout) are written to zone files of new names, then index.json is replaced (the commit), then
         the files the index no longer points to are removed (and world.json of an earlier layout, kept as its
         backup, says where the save is now)."""
-        index_bytes, payloads, files, legacy, data, unread = self._prepared(session, lock, held.mark)
+        index_bytes, payloads, files, legacy, data, unread, first_bag = self._prepared(session, lock, held.mark)
         limit = self._limit()
         if legacy is not None:                    # kept before anything replaces it
             _keep_backup(held.root, *legacy)
@@ -1237,12 +1338,17 @@ class SaveGame:
                 raise failure                 # the index on disk is the one before: nothing was committed
             # else: the replace happened before the call failed: the save is the new one
         self._sweep(held.root, {name for name, _ in files.values()}, legacy is not None, limit)
+        if first_bag:
+            with contextlib.suppress(Exception):     # a logging failure must not roll back a committed save
+                logging.getLogger(__name__).warning(
+                    "This the-seed/save/v2 index.json now contains bag. Older 0.2.0 builds without bag support "
+                    "cannot open it. To downgrade, restore a complete pre-upgrade backup including memory/.")
         return _digest(index_bytes), committed_turns({**data, UNREAD: unread}), _clocks(data)
 
     def _prepared(self, session, lock: dict, expected: str | None) -> tuple:
         """All that a write of `session` will be, checked whole, and nothing written: (the bytes of the index, the zone files to be
         written, every zone's file as the index names it, the earlier layout to be kept, the save as one object, the zones
-        that were not read). SaveError when it may not be, or when the save on disk is another than `expected` says
+        that were not read, whether this is the first index with a bag). SaveError when it may not be, or when the save on disk is another than `expected` says
         (`SaveLease.mark`)."""
         if _there(self.root, INDEX_FILE) not in (None, "file"):
             raise SaveError(f"{INDEX_FILE} is not a regular file: the save was not written")
@@ -1276,8 +1382,18 @@ class SaveGame:
         data["current_zone"] = zid
         data["elapsed_minutes"] = max(data.get("elapsed_minutes", 0), session.elapsed_minutes)
         data["shared_flags"] = shared
-        data["zones"][zid] = {"pack": pack_lock(lock.get("files", {})), "world": session.world.snapshot(),
+        snapshot, bag = _without_bag(session.world.snapshot())
+        if bag is not None:
+            data[BAG_KEY] = bag
+        data["zones"][zid] = {"pack": pack_lock(lock.get("files", {})), "world": snapshot,
                               "turn": session.turn, DAY_KEY: session.consolidated_day}
+        if session.went_on:                      # a turn a model wrote was committed here: what was to be told in the next one of
+            for key, entry in data["zones"].items():                         # another zone was of the turn before this (`World.finished`)
+                living = entry["world"].get(LIVING)
+                if key != zid and isinstance(living, dict) and "finished" in living:
+                    kept = {name: some for name, some in living.items() if name != "finished"}
+                    entry["world"] = {**{name: some for name, some in entry["world"].items() if name != LIVING}, **({LIVING: kept} if kept else {})}
+                    changed.add(key)
         flags = _zone_flags(data["zones"])
         for ref in shared:                       # the list and the zone snapshots are written as one consistent whole
             z, _, flag = ref.partition("/")
@@ -1315,7 +1431,7 @@ class SaveGame:
             payloads[key] = (name, payload)
             files[key] = (name, _digest(payload))
         index = {"schema": SAVE_SCHEMA, "pack": data["pack"], "current_zone": zid,
-                 "elapsed_minutes": data["elapsed_minutes"], "shared_flags": shared,
+                 "elapsed_minutes": data["elapsed_minutes"], "shared_flags": shared, **({BAG_KEY: data[BAG_KEY]} if BAG_KEY in data else {}),
                  "zones": {**{key: {"file": files[key][0], "sha256": files[key][1], "turn": entry["turn"]}
                               for key, entry in data["zones"].items()}, **unread}}
         index_bytes = _encode(index)
@@ -1323,7 +1439,7 @@ class SaveGame:
         if len(index_bytes) > limit:
             raise SaveError(f"{INDEX_FILE} would be {len(index_bytes)} bytes, and one is read back up to {limit}: it "
                             "was not written (the last one stays)")
-        return index_bytes, payloads, files, legacy, data, unread
+        return index_bytes, payloads, files, legacy, data, unread, BAG_KEY in index and (current is None or BAG_KEY not in current)
 
     @staticmethod
     def _sweep(root: SaveRoot, kept: set[str], legacy: bool, limit: int) -> None:
@@ -1434,6 +1550,10 @@ class SaveGame:
                 if gone:
                     snapshot = {**snapshot, "flags": [f for f in flags if not isinstance(f, str) or f in session.world.allowed_flags]}
                     warnings += [f"flag {name} is no longer declared: it is dropped" for name in gone]
+            if isinstance(snapshot.get(LIVING), dict):
+                living, notes = living_that_fits(session.world, snapshot[LIVING], snapshot.get("minute"))
+                snapshot = {**{key: value for key, value in snapshot.items() if key != LIVING}, **({LIVING: living} if living else {})}
+                warnings += notes
         # RFC-0002 §2.6: the list is recomputed on every resume, whether or not a pack change was accepted: what the
         # manifest shares now and the owner zone's snapshot holds (the current zone as this resume sees it)
         views = dict(data)
@@ -1458,4 +1578,7 @@ class SaveGame:
             session.world.check_snapshot(state[0])
         except ValueError as failure:
             raise SaveError(f"the save does not fit this zone: {failure}") from None
+        bag = _bag_now(session.world, data.get(BAG_KEY), views["zones"], unread=bool(data.get(UNREAD)), manifest=data["pack"])
+        if bag is not None:
+            state = {**state[0], LIVING: {**state[0].get(LIVING, {}), BAG_KEY: bag}}, *state[1:]
         return state, shared, data, mark, warnings
